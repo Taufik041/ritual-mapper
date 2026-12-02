@@ -123,7 +123,7 @@ the spec was ambiguous.
 - Every run is stored in `eval_runs` (config + metrics), so results can be compared over time.
 - The report shows a metrics table, one section per process (size, median duration, automation
   score, agreement, matched truth, steps), and three failure examples.
-- `rm evaluate` exits 1 if ARI < MIN_ARI, which is what makes it a CI gate.
+- `ritual evaluate` exits 1 if ARI < MIN_ARI, which is what makes it a CI gate.
 - **Q: "Why ARI and not accuracy?"**
   A: Cluster ids are arbitrary. Cluster 3 isn't "invoice_approval", so there's nothing to
   compare one-to-one. ARI compares *pairings*: do two sessions that belong together end up
@@ -132,15 +132,15 @@ the spec was ambiguous.
 
 ## CI (.github/workflows/ci.yml)
 
-- pgvector service → `uv sync` → `rm init-db` → `pytest` → seeded 10-user × 3-day run with
-  `LLM_BACKEND=mock`, `EMBED_BACKEND=ngram` → `rm evaluate` (the gate). The report is uploaded
+- pgvector service → `uv sync` → `ritual init-db` → `pytest` → seeded 10-user × 3-day run with
+  `LLM_BACKEND=mock`, `EMBED_BACKEND=ngram` → `ritual evaluate` (the gate). The report is uploaded
   as an artifact.
 - Locally under Python 3.12: 38 tests pass, ARI 0.82 (gate 0.6).
 - **Q: "What does this CI actually protect against?"**
   A: Any change to the generator, sessionizer, redaction, embedding or clustering that lowers
   clustering quality below the threshold fails the build, because the data is seeded and the
   mock labeller makes the run deterministic. Label quality isn't gated in CI (no key there),
-  so for prompt changes I'd run `rm evaluate` with the real backend and compare
+  so for prompt changes I'd run `ritual evaluate` with the real backend and compare
   `label_match`/`label_agreement` in `eval_runs`.
 
 ---

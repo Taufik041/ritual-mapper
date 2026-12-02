@@ -38,7 +38,7 @@ synthetic generator ──► events (Postgres)          ground_truth (answer ke
 | PII | Regex redaction (emails, phones, INV/EMP/CLM/T-/ch_ ids, greedy capitalised-bigram names) | Over-redaction is cheap, a leak is not; Presidio is the v2 upgrade |
 | Ground truth | Separate `ground_truth` table (incl. planted PII) that only `evals/` reads | Prevents leakage into the pipeline; makes PII leakage measurable |
 | Evals | ARI, purity, coverage, label match (token-prefix heuristic), label agreement, mixed-session rate, PII leak rate, noise share | One number per failure mode |
-| CI | GitHub Actions: pytest, then a seeded 10-user run with the mock labeller; `rm evaluate` exits 1 if ARI < `MIN_ARI` | Prompt/code changes can't silently regress |
+| CI | GitHub Actions: pytest, then a seeded 10-user run with the mock labeller; `ritual evaluate` exits 1 if ARI < `MIN_ARI` | Prompt/code changes can't silently regress |
 
 ## Results
 
@@ -105,15 +105,12 @@ v2 segments sessions into cases (directly-follows graph + change-point on app sw
 cp .env.example .env
 docker compose up -d
 uv sync                        # add --group sbert for the sentence-transformers backend
-uv run rm init-db
-uv run rm generate --users 50 --days 10 --seed 42
-uv run rm pipeline             # sessionize → redact → embed → cluster → label
-uv run rm evaluate             # writes reports/<timestamp>.md, exits 1 if ARI < MIN_ARI
+uv run ritual init-db
+uv run ritual generate --users 50 --days 10 --seed 42
+uv run ritual pipeline             # sessionize → redact → embed → cluster → label
+uv run ritual evaluate             # writes reports/<timestamp>.md, exits 1 if ARI < MIN_ARI
 uv run pytest
 ```
 
 To label with a real LLM, set `LLM_BACKEND=openai` plus either the OpenAI or the Ollama
 block in `.env` (see `.env.example`). No code changes needed.
-
-> Heads-up: inside an activated venv, the console script `rm` shadows `/bin/rm`.
-> Use `uv run rm …` for this tool and `/bin/rm` for deleting files.

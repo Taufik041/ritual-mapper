@@ -20,13 +20,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync
-      - run: uv run rm init-db
+      - run: uv run ritual init-db
       - run: uv run ruff check .
       - run: uv run pytest -q
-      # Small seeded end-to-end run; `rm evaluate` exits 1 if ARI < MIN_ARI (the regression gate).
-      - run: uv run rm generate --users 10 --days 3 --seed 1
-      - run: uv run rm pipeline
-      - run: uv run rm evaluate
+      # Small seeded end-to-end run; `ritual evaluate` exits 1 if ARI < MIN_ARI (the regression gate).
+      - run: uv run ritual generate --users 10 --days 3 --seed 1
+      - run: uv run ritual pipeline
+      - run: uv run ritual evaluate
       - uses: actions/upload-artifact@v4
         if: always()
         with:

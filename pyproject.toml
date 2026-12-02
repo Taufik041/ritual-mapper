@@ -22,7 +22,7 @@ dev = ["pytest>=8.0", "ruff>=0.5"]
 sbert = ["sentence-transformers>=3.0"]
 
 [project.scripts]
-rm = "ritual_mapper.cli:app"
+ritual = "ritual_mapper.cli:app"
 
 [build-system]
 requires = ["hatchling"]

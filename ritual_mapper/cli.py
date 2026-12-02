@@ -1,4 +1,4 @@
-"""Entry point: `uv run rm <command>`."""
+"""Entry point: `uv run ritual <command>`."""
 import typer
 
 from ritual_mapper.db import init_db as _init_db
