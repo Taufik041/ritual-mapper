@@ -27,12 +27,16 @@ def pipeline() -> None:
     One connection, one commit per step: a failure leaves earlier steps' output in place."""
     from ritual_mapper.config import settings
     from ritual_mapper.db import connect
+    from ritual_mapper.pipeline.redact import redact_sessions
     from ritual_mapper.pipeline.sessionize import sessionize
 
     with connect() as conn:
         n = sessionize(conn, settings.session_gap_minutes)
         conn.commit()
         typer.echo(f"sessionize: {n} sessions (gap {settings.session_gap_minutes} min)")
+        n = redact_sessions(conn)
+        conn.commit()
+        typer.echo(f"redact: {n} sessions")
 
 
 @app.command()
