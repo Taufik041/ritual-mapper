@@ -43,7 +43,7 @@ synthetic generator ──► events (Postgres)          ground_truth (answer ke
 ## Results
 
 50 users × 10 working days, seed 42, `EMBED_BACKEND=ngram`, `LLM_BACKEND=openai` (`gpt-4.1-mini`,
-3 samples at temperature 0.3):
+3 samples at temperature 0.3, prompt v2):
 17,275 events → 6,299 sessions → 1,908 with ≥ 3 events → 6 clusters.
 
 | Metric | Value |
@@ -56,28 +56,48 @@ synthetic generator ──► events (Postgres)          ground_truth (answer ke
 | Mixed-session rate | 0.128 |
 | Noise share (clusterable sessions left -1) | 0.029 |
 | Label match | **1.0** (5 of 5 planted processes named correctly) |
-| Label agreement | 1.0 (all 3 samples agreed on every cluster) |
-| LLM API calls | 18 on the first run, **0** on a rerun (cache) |
+| Label agreement | 0.94 (samples disagreed on the name for one cluster) |
+| LLM API calls | 18 per new prompt version or dataset, **0** on a rerun (cache) |
 
 Labels produced by the LLM, next to the process the generator actually planted:
 
 | Cluster | Sessions | LLM label | Planted process | Automation |
 | --- | --- | --- | --- | --- |
-| 0 | 534 | `expense_claim_approval` | `expense_claim_review` | 4/5 |
+| 0 | 534 | `expense_claim_approval` | `expense_claim_review` | 3/5 |
 | 1 | 444 | `invoice_approval` | `invoice_approval` | 4/5 |
-| 2 | 313 | `customer_refund_processing` | `customer_refund` | 4/5 |
-| 3 | 310 | `daily_work_routine` | noise (chat, newsletters, meetings) | 1/5 |
-| 4 | 188 | `monthly_revenue_reporting` | `monthly_report_export` | 4/5 |
+| 2 | 313 | `customer_refund_handling` | `customer_refund` | 5/5 |
+| 3 | 310 | `daily_work_communication_and_information_check` | noise (chat, newsletters, meetings) | 1/5 |
+| 4 | 188 | `monthly_revenue_report_generation` | `monthly_report_export` | 4/5 |
 | 5 | 63 | `new_employee_onboarding` | `employee_onboarding` | 4/5 |
 
 The six clusters are the five planted processes (purity 0.94–1.00) plus one cluster of
-chat/email/meeting activity. The LLM named that one `daily_work_routine` and scored it 1/5
-for automation. It's reported, not hidden. The LLM also returned each process's steps in the
-planted order with sensible descriptions.
+chat/email/meeting activity, which the LLM scores 1/5. It's reported, not hidden. The LLM
+returns each process's steps in the planted order with sensible descriptions.
 
-Weak spot: every real process scored 4/5, so with this prompt the automation score barely
-tells processes apart. It would need a rubric (e.g. share of steps that are pure lookups or
-copies) or comparative scoring across clusters.
+**How the automation score is computed (prompt v2).** It's a rubric, not a guess:
+- The LLM gives a verdict (for / mixed / against) plus a one-line reason for four factors:
+  repetitiveness, decision type, data, and systems/API availability.
+- The fifth factor, exceptions, is measured: the skip/repeat rate of the most irregular core
+  step across the whole cluster (<10% for, 10–30% mixed, >30% against).
+- Code computes the score: 5 − 1 per against − 0.5 per mixed, rounded half up.
+- The rationale on every card lists all five verdicts and the arithmetic.
+
+Example: expense claims score 3 because receipt review is a human decision and
+`view_receipt` is repeated in 32% of sessions.
+
+With prompt v1 every real process scored 4/5. The first v2 draft let the LLM do the
+arithmetic too: it rounded 4.5 down on four processes and called a 32% repeat rate "few
+repeats", so I moved the counting into code.
+
+Score caveats:
+- The refund "decision" verdict is borderline. Its samples split between rule-based (5) and
+  judgment (4), it scores 5 on seed 42 and 4 on seed 7, and on seed 7 the three samples gave
+  three different names (agreement 0.33).
+- The vote is on the name only, so the stored score is the first winning sample's score.
+  Taking the median score across the winning samples would be steadier.
+- Noise events share tokens with process steps (e.g. `outlook:open_email`), which inflates
+  some repeat rates. On invoices the exceptions reason cites the wrong step, although the
+  verdict stays the same.
 
 The `mock` labeller (`first_to_last_action` names, label match 0.0) exists only so CI runs
 offline and deterministically. Clustering metrics are identical under both backends.
@@ -89,10 +109,10 @@ processes don't reach `MIN_CLUSTER_SIZE=15` sessions in 30 user-days.
 
 Tuned on seed 42, validated on unseen seed 7, with no settings changed:
 
-| Dataset | Events | Clusterable sessions | ARI | Purity | Coverage |
-| --- | --- | --- | --- | --- | --- |
-| seed 42 (tuning) | 17,275 | 1,908 | 0.921 | 0.984 | 5/5 |
-| seed 7 (held out) | 17,394 | 1,954 | 0.928 | 0.985 | 5/5 |
+| Dataset | Events | Clusterable sessions | ARI | Purity | Coverage | Label match | Label agreement |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| seed 42 (tuning) | 17,275 | 1,908 | 0.921 | 0.984 | 5/5 | 1.0 | 0.94 |
+| seed 7 (held out) | 17,394 | 1,954 | 0.928 | 0.985 | 5/5 | 1.0 | 0.83 |
 
 The held-out numbers match, so the clustering threshold (picked on seed 42) isn't fitted to
 that one dataset. Both seeds come from the same generator, so this shows the method generalises

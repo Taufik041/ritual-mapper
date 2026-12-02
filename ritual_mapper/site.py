@@ -5,6 +5,7 @@ external requests deploys anywhere (Vercel, GitHub Pages, a USB stick) and can't
 Every number on it is read from Postgres at build time; nothing is typed in by hand.
 Privacy: targets are shown only after redact(), so the public page carries no planted PII.
 """
+import re
 import subprocess
 from datetime import datetime
 from html import escape
@@ -27,7 +28,7 @@ CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:32px 16px 64px}
 h1{font-size:1.9rem;margin:0 0 4px}h2{font-size:1.3rem;margin:48px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
-h3{font-size:1.05rem;margin:0 0 6px;overflow-wrap:anywhere}
+h3{font-size:1.05rem;margin:0 0 6px}
 p{margin:8px 0}.muted{color:var(--muted)}a{color:var(--accent)}
 code{font:0.88em ui-monospace,SFMono-Regular,Menlo,monospace}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}
@@ -41,8 +42,12 @@ th{color:var(--muted);font-weight:600}td.num{font-variant-numeric:tabular-nums;w
 .ev .step{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev .target{grid-column:2;color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
-.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:10px;color:#fff;background:var(--c);white-space:nowrap}
+.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:10px;color:#fff;background:var(--c)}
 .tag.none{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.rubric{margin:8px 0 0;font-size:.84rem;border-top:1px solid var(--line);padding-top:8px}
+.rubric div{margin:3px 0}.rubric b{font-weight:600}.rubric .score{margin-top:6px;color:var(--muted)}
+.v-for{color:#059669}.v-mixed{color:#b45309}.v-against{color:#dc2626}
+@media (prefers-color-scheme:dark){.v-for{color:#3fb950}.v-mixed{color:#d29922}.v-against{color:#f85149}}
 .found li{margin:4px 0}
 """
 
@@ -106,7 +111,7 @@ def section_before_after(conn: psycopg.Connection, names: dict[int, str], colors
         FROM sessions s JOIN session_clusters c USING (session_id)
         WHERE s.user_id = %s AND s.started_at::date = %s AND c.cluster_id <> -1
         GROUP BY s.session_id, c.cluster_id, s.n_events ORDER BY 2""", (user, date)).fetchall()
-    items = "".join(f'<li><span class="tag" style="--c:{colors[cid]}">{escape(names.get(cid, f"cluster {cid}"))}</span> '
+    items = "".join(f'<li><span class="tag" style="--c:{colors[cid]}">{breakable(names.get(cid, f"cluster {cid}"))}</span> '
                     f'<span class="muted">{a}–{b}, {n} events</span></li>' for cid, a, b, n in found)
     n_left = sum(1 for e in events if e[5] == -1)
     return f"""
@@ -119,6 +124,26 @@ would log them (targets shown redacted). Gaps separate sessions.</p>
 <p class="muted">{n_left} of {len(events)} events belong to no process (chat, newsletters, meetings, short sessions).</p>"""
 
 
+RUBRIC_RE = re.compile(r"(repetitiveness|decision|data|systems|exceptions): (for|mixed|against), ")
+
+
+def breakable(name: str) -> str:
+    """Escape a snake_case name and let it wrap only at underscores."""
+    return escape(name).replace("_", "_<wbr>")
+
+
+def rubric_html(rationale: str) -> str:
+    """Render a v2 rationale ("factor: verdict, reason; ... . Score: ...", written by
+    label.score_label) as one row per factor. Anything else (v1, mock) stays a paragraph."""
+    body, _, score = rationale.rpartition(". Score: ")
+    parts = RUBRIC_RE.split(body)[1:]          # [factor, verdict, reason, factor, verdict, reason, ...]
+    if not score or len(parts) != 15:
+        return f'<p class="stats">{escape(rationale)}</p>'
+    rows = "".join(f'<div><b>{f}</b> <span class="v-{v}">{v}</span> · {escape(r.strip().rstrip(";.").strip())}</div>'
+                   for f, v, r in zip(parts[0::3], parts[1::3], parts[2::3]))
+    return f'<div class="rubric">{rows}<div class="score">Score: {escape(score.rstrip("."))}</div></div>'
+
+
 def section_processes(procs: list[dict], colors: dict[int, str]) -> str:
     cards = []
     for p in procs:
@@ -127,10 +152,10 @@ def section_processes(procs: list[dict], colors: dict[int, str]) -> str:
                         + (escape(s["description"]) if s["description"] != f"{s['app']}:{s['action']}" else "")
                         + "</li>" for s in p["steps"])
         cards.append(f"""<div class="card" style="--c:{colors[p['cluster_id']]}">
-<h3>{escape(p['process_name'])}</h3>
+<h3>{breakable(p['process_name'])}</h3>
 <div class="stats">{p['size']} sessions · median {p['median_seconds'] / 60:.1f} min ·
 automation {p['automation_potential']}/5 · agreement {p['agreement']:.2f}</div>
-<ol>{steps}</ol><p class="stats">{escape(p['rationale'])}</p></div>""")
+<ol>{steps}</ol>{rubric_html(p['rationale'])}</div>""")
     model = escape(procs[0]["model"]) if procs else "?"
     return f"""
 <h2>Discovered processes</h2>
