@@ -106,6 +106,9 @@ the spec was ambiguous.
   response is cached, so a rerun is free and gives the same answer.
 - `mock` backend: names the cluster `<first action>_to_<last action>` of the medoid, so it's
   deterministic and offline. That's for CI only.
+- Real run (`gpt-4.1-mini`, seed 42): 18 calls, 0 retries, 0 calls on rerun. Label match 1.0,
+  agreement 1.0. The noise cluster was named `daily_work_routine` (automation 1/5). Weak spot:
+  all real processes scored 4/5, so the score needs a rubric to discriminate.
 - **Q: "How do you handle LLM non-determinism?"**
   A: I measure it instead of hiding it: 3 samples at temperature 0.3, majority vote, and
   agreement is a metric in the report. Low agreement flags an ambiguous cluster for a human.

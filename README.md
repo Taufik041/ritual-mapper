@@ -42,7 +42,8 @@ synthetic generator ──► events (Postgres)          ground_truth (answer ke
 
 ## Results
 
-50 users × 10 working days, seed 42, `EMBED_BACKEND=ngram`, `LLM_BACKEND=mock`:
+50 users × 10 working days, seed 42, `EMBED_BACKEND=ngram`, `LLM_BACKEND=openai` (`gpt-4.1-mini`,
+3 samples at temperature 0.3):
 17,275 events → 6,299 sessions → 1,908 with ≥ 3 events → 6 clusters.
 
 | Metric | Value |
@@ -54,18 +55,32 @@ synthetic generator ──► events (Postgres)          ground_truth (answer ke
 | PII leak rate | **0.0** (0 of 3,329 planted strings) |
 | Mixed-session rate | 0.128 |
 | Noise share (clusterable sessions left -1) | 0.029 |
-| Label agreement | 1.0 (mock is deterministic) |
-| Label match | 0.0 (mock names are `first_to_last_action`, see note) |
+| Label match | **1.0** (5 of 5 planted processes named correctly) |
+| Label agreement | 1.0 (all 3 samples agreed on every cluster) |
+| LLM API calls | 18 on the first run, **0** on a rerun (cache) |
+
+Labels produced by the LLM, next to the process the generator actually planted:
+
+| Cluster | Sessions | LLM label | Planted process | Automation |
+| --- | --- | --- | --- | --- |
+| 0 | 534 | `expense_claim_approval` | `expense_claim_review` | 4/5 |
+| 1 | 444 | `invoice_approval` | `invoice_approval` | 4/5 |
+| 2 | 313 | `customer_refund_processing` | `customer_refund` | 4/5 |
+| 3 | 310 | `daily_work_routine` | noise (chat, newsletters, meetings) | 1/5 |
+| 4 | 188 | `monthly_revenue_reporting` | `monthly_report_export` | 4/5 |
+| 5 | 63 | `new_employee_onboarding` | `employee_onboarding` | 4/5 |
 
 The six clusters are the five planted processes (purity 0.94–1.00) plus one cluster of
-chat/email/meeting activity (truth "noise"): a real tool would surface that as an
-"inbox triage" ritual, so it is reported, not hidden.
+chat/email/meeting activity. The LLM named that one `daily_work_routine` and scored it 1/5
+for automation. It's reported, not hidden. The LLM also returned each process's steps in the
+planted order with sensible descriptions.
 
-Label match and agreement only mean something with a real LLM (`LLM_BACKEND=openai`); the mock
-exists so CI is offline and deterministic. The OpenAI/Ollama path is exercised in tests of
-the voting/caching logic and was verified end-to-end (tools and json modes, including a
-validation retry) against a local OpenAI-compatible stub; it has not yet been run against a
-real model.
+Weak spot: every real process scored 4/5, so with this prompt the automation score barely
+tells processes apart. It would need a rubric (e.g. share of steps that are pure lookups or
+copies) or comparative scoring across clusters.
+
+The `mock` labeller (`first_to_last_action` names, label match 0.0) exists only so CI runs
+offline and deterministically. Clustering metrics are identical under both backends.
 
 CI-sized run (10 users × 3 days, seeds 1–3): ARI 0.77–0.82, coverage 3/5. The two rarest
 processes don't reach `MIN_CLUSTER_SIZE=15` sessions in 30 user-days.
