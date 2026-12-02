@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     llm_mode: str = "tools"              # instructor mode: "tools" (OpenAI) or "json" (Ollama)
     llm_samples: int = 3
     llm_temperature: float = 0.3
-    prompt_version: str = "v1"
+    prompt_version: str = "v2"            # v2 = automation rubric
 
     # evaluate (CI gate)
     min_ari: float = 0.6

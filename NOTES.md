@@ -106,9 +106,22 @@ the spec was ambiguous.
   response is cached, so a rerun is free and gives the same answer.
 - `mock` backend: names the cluster `<first action>_to_<last action>` of the medoid, so it's
   deterministic and offline. That's for CI only.
-- Real run (`gpt-4.1-mini`, seed 42): 18 calls, 0 retries, 0 calls on rerun. Label match 1.0,
-  agreement 1.0. The noise cluster was named `daily_work_routine` (automation 1/5). Weak spot:
-  all real processes scored 4/5, so the score needs a rubric to discriminate.
+- Real run (`gpt-4.1-mini`, seed 42, prompt v1): 18 calls, 0 on rerun, label match 1.0,
+  agreement 1.0, but every real process scored automation 4/5.
+- Prompt v2 = automation rubric. The LLM gives a verdict (for/mixed/against) plus a reason for
+  repetitiveness, decision, data and systems. Code measures exceptions (most irregular core
+  step's skip/repeat rate across the whole cluster: <10% for, 10-30% mixed, >30% against) and
+  computes the score: 5 - 1 per against - 0.5 per mixed, round half up, min 1.
+  Result: expense 3, invoice 4, refund 5, report 4, onboarding 4, chat/noise cluster 1.
+  Why split it: the first v2 draft let the LLM do everything. It rounded 4.5 *down* on four
+  processes and called a 32% repeat rate "few repeats". LLMs judge, code counts.
+  Known artifact: noise events share tokens with process steps (`outlook:open_email`,
+  `slack:send_message`), which inflates some repeat rates. Verdicts are unaffected here, but
+  for invoices the cited step is wrong.
+- **Q: "How is the automation score not just the LLM's opinion?"**
+  A: The LLM only gives verdicts on the factors that need judgment, each with a cited reason.
+  Exceptions are measured from the data, and the score is arithmetic in code, so any score can
+  be traced back to five verdicts. Rationales always cite all five because code writes them.
 - **Q: "How do you handle LLM non-determinism?"**
   A: I measure it instead of hiding it: 3 samples at temperature 0.3, majority vote, and
   agreement is a metric in the report. Low agreement flags an ambiguous cluster for a human.
