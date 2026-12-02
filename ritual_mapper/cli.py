@@ -21,9 +21,18 @@ def generate(users: int = 50, days: int = 10, seed: int = 42) -> None:
 
 
 @app.command()
-def pipeline(skip_label: bool = False) -> None:
-    """Run sessionize → redact → embed → cluster → label."""
-    raise NotImplementedError
+def pipeline() -> None:
+    """Run sessionize → redact → embed → cluster → label.
+
+    One connection, one commit per step: a failure leaves earlier steps' output in place."""
+    from ritual_mapper.config import settings
+    from ritual_mapper.db import connect
+    from ritual_mapper.pipeline.sessionize import sessionize
+
+    with connect() as conn:
+        n = sessionize(conn, settings.session_gap_minutes)
+        conn.commit()
+        typer.echo(f"sessionize: {n} sessions (gap {settings.session_gap_minutes} min)")
 
 
 @app.command()
