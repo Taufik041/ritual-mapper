@@ -1,19 +1,23 @@
 """Entry point: `uv run rm <command>`."""
 import typer
 
+from ritual_mapper.db import init_db as _init_db
+
 app = typer.Typer(help="ritual-mapper: find repeated processes in activity logs")
 
 
 @app.command("init-db")
 def init_db() -> None:
     """Create tables and the pgvector extension."""
-    raise NotImplementedError
+    _init_db()
 
 
 @app.command()
 def generate(users: int = 50, days: int = 10, seed: int = 42) -> None:
     """Write synthetic events + ground truth."""
-    raise NotImplementedError
+    from ritual_mapper.generator.simulate import generate as _generate
+    n = _generate(users, days, seed)
+    typer.echo(f"wrote {n} events ({users} users x {days} days, seed {seed})")
 
 
 @app.command()
