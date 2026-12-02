@@ -70,6 +70,19 @@ real model.
 CI-sized run (10 users × 3 days, seeds 1–3): ARI 0.77–0.82, coverage 3/5. The two rarest
 processes don't reach `MIN_CLUSTER_SIZE=15` sessions in 30 user-days.
 
+### Validation
+
+Tuned on seed 42, validated on unseen seed 7, with no settings changed:
+
+| Dataset | Events | Clusterable sessions | ARI | Purity | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| seed 42 (tuning) | 17,275 | 1,908 | 0.921 | 0.984 | 5/5 |
+| seed 7 (held out) | 17,394 | 1,954 | 0.928 | 0.985 | 5/5 |
+
+The held-out numbers match, so the clustering threshold (picked on seed 42) isn't fitted to
+that one dataset. Both seeds come from the same generator, so this shows the method generalises
+across samples, not to different data. See Known limits.
+
 ## What broke and what I changed
 
 1. **Noise merged runs into one session.** At the original 3–10 noise events/hour, noise

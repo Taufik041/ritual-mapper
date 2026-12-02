@@ -133,6 +133,10 @@ def run_all(conn: psycopg.Connection) -> dict:
         "n_planted_pii": n_planted,
     }
     config = settings.model_dump(exclude={"database_url", "llm_api_key", "openai_api_key"})
+    dataset = conn.execute(
+        "SELECT users, days, seed, n_events FROM generator_runs ORDER BY id DESC LIMIT 1").fetchone()
+    if dataset:
+        config["dataset"] = dict(zip(("users", "days", "seed", "n_events"), dataset))
     conn.execute("INSERT INTO eval_runs (config, metrics) VALUES (%s, %s)", (Jsonb(config), Jsonb(metrics)))
     conn.commit()
     return metrics | {"_clusters": majorities, "_truth": truth, "_session_clusters": clusters}

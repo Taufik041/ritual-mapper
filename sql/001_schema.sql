@@ -20,6 +20,16 @@ CREATE TABLE IF NOT EXISTS ground_truth (
     pii         TEXT[] NOT NULL DEFAULT '{}'   -- PII strings planted in this event's target (redaction eval)
 );
 
+-- Which dataset is loaded (written by the generator), so evals can record the seed they ran on.
+CREATE TABLE IF NOT EXISTS generator_runs (
+    id          BIGSERIAL PRIMARY KEY,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    users       INT    NOT NULL,
+    days        INT    NOT NULL,
+    seed        BIGINT NOT NULL,
+    n_events    INT    NOT NULL
+);
+
 -- 1. sessionize
 CREATE TABLE IF NOT EXISTS event_sessions (
     event_id    BIGINT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,

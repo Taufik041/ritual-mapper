@@ -178,7 +178,7 @@ def simulate(users: int, days: int, seed: int, templates: dict | None = None) ->
 def generate(users: int, days: int, seed: int) -> int:
     """Generate everything and bulk-insert (COPY). Returns number of events written.
 
-    One transaction: truncate, COPY events, COPY ground_truth, setval. Either the whole
+    One transaction: truncate, COPY events, COPY ground_truth, setval, log the run. Either the whole
     dataset lands or nothing does. Ids are assigned here (not by the sequence) so ground_truth
     can be written in the same pass without a round-trip to learn the ids.
     """
@@ -194,4 +194,6 @@ def generate(users: int, days: int, seed: int) -> int:
                     cp.write_row((i, e.process, e.run_id, e.pii))
             cur.execute("SELECT setval(pg_get_serial_sequence('events', 'id'), %s)",
                         (max(len(events), 1),))
+            cur.execute("INSERT INTO generator_runs (users, days, seed, n_events) VALUES (%s, %s, %s, %s)",
+                        (users, days, seed, len(events)))
     return len(events)
