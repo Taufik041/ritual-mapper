@@ -17,7 +17,8 @@ class Settings(BaseSettings):
 
     # cluster
     min_session_events: int = 3
-    min_cluster_size: int = 8
+    min_cluster_size: int = 15
+    cluster_merge_sim: float = 0.5       # cosine: merge variant clusters / attach outliers above this
 
     # label: "mock" (offline, deterministic) or "openai" (any OpenAI-compatible API, incl. Ollama)
     llm_backend: str = "mock"
