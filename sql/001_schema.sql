@@ -16,7 +16,8 @@ CREATE INDEX IF NOT EXISTS events_user_ts ON events (user_id, ts);
 CREATE TABLE IF NOT EXISTS ground_truth (
     event_id    BIGINT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
     process     TEXT,                          -- NULL = noise event
-    run_id      UUID                           -- one execution of a process
+    run_id      UUID,                          -- one execution of a process
+    pii         TEXT[] NOT NULL DEFAULT '{}'   -- PII strings planted in this event's target (redaction eval)
 );
 
 -- 1. sessionize
@@ -38,10 +39,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- 3. embed
 CREATE TABLE IF NOT EXISTS session_embeddings (
     session_id  BIGINT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
-    embedding   vector(384) NOT NULL
+    embedding   vector NOT NULL                -- no fixed dim: ngram and sbert backends differ
 );
-CREATE INDEX IF NOT EXISTS session_embeddings_hnsw
-    ON session_embeddings USING hnsw (embedding vector_cosine_ops);
+-- No HNSW index: clustering loads every vector into memory, nothing does ANN search.
 
 -- 4. cluster
 CREATE TABLE IF NOT EXISTS session_clusters (
@@ -60,6 +60,13 @@ CREATE TABLE IF NOT EXISTS cluster_labels (
     model                 TEXT  NOT NULL,
     prompt_version        TEXT  NOT NULL,
     input_hash            TEXT  NOT NULL       -- cache key
+);
+
+-- LLM response cache: same prompt + model + examples => same answer, no API call.
+CREATE TABLE IF NOT EXISTS llm_cache (
+    input_hash  TEXT PRIMARY KEY,
+    response    JSONB NOT NULL,
+    created_at  TIMESTAMPTZ DEFAULT now()
 );
 
 -- 6. evaluate
