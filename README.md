@@ -5,58 +5,115 @@ A small, honest version of the pipeline behind process-mining products: events i
 named processes out, with evals that prove the processes found are the ones that are really there.
 
 ```
-synthetic generator ──► events (Postgres)
+synthetic generator ──► events (Postgres)          ground_truth (answer key, eval-only)
   fake employees running          │
   known processes + noise         ▼
-                         1. sessionize   (SQL window functions)
+                         1. sessionize   (SQL gaps-and-islands)
                                   ▼
                          2. redact       (strip PII before anything leaves the box)
                                   ▼
-                         3. embed        (local sentence-transformers → pgvector)
+                         3. embed        (TF-IDF over step n-grams → pgvector)
                                   ▼
-                         4. cluster      (HDBSCAN, no k to pick)
+                         4. cluster      (HDBSCAN + variant merge)
                                   ▼
-                         5. label        (LLM + Pydantic schema + validate/retry)
+                         5. label        (LLM + Pydantic schema + retry, N-sample vote, cache)
                                   ▼
                          6. evaluate     (vs generator ground truth) ──► reports/
 ```
 
-## Decisions (v1, 24-hour build)
+## Decisions
 
 | Area | Choice | Why |
 | --- | --- | --- |
 | Language | Python 3.12, `uv` | Fastest for me; matches the role |
-| Store | Postgres 16 + pgvector (Docker) | Their nice-to-have; one store for events, vectors, results |
-| Interface | CLI (`typer`) + a Markdown report | No UI in 24 h; the report is the demo |
-| Sessions | Idle gap of 10 min per user | Generator puts ≥15 min between process runs most of the time |
-| What gets embedded | The session's activity sequence as text, ids stripped (`outlook:open_email > sap:search_vendor > ...`) | Sequence shape is what defines a process |
-| Embeddings | `all-MiniLM-L6-v2`, 384 dims, local | Runs on-device, free, fast |
-| Clustering | `sklearn.cluster.HDBSCAN` | Unknown number of processes; marks noise as -1 |
-| LLM labelling | Instructor + Pydantic, provider from env (API or local Ollama) | Schema-valid output with automatic retry |
-| Non-determinism | temperature 0, 3 samples per cluster, majority vote on name, cache by input hash | Stable labels, measurable agreement |
-| PII | Regex redaction (emails, phones, invoice/employee ids, known names) | Presidio is the v2 upgrade |
-| Ground truth | Separate `ground_truth` table the pipeline never reads | Prevents leakage into evals |
-| Evals | Adjusted Rand Index, cluster purity, process coverage, label match (LLM-as-judge), label agreement | One number per failure mode |
-| CI | GitHub Actions runs generator + pipeline on a small seed, fails if ARI drops below threshold | Prompt/code changes can't silently regress |
+| Store | Postgres 16 + pgvector (Docker) | One store for events, vectors, results, LLM cache |
+| Interface | CLI (`typer`) + a Markdown report | The report is the demo |
+| Synthetic data | Seeded generator, one `random.Random` threaded everywhere | Same seed ⇒ byte-identical data ⇒ reproducible evals and CI gate |
+| Sessions | Idle gap of 10 min per user, SQL window functions | Generator puts 15–60 min between runs most of the time |
+| What gets embedded | The session's `app:action` sequence, targets never included | Sequence shape is what defines a process; targets hold ids/PII |
+| Embeddings | TF-IDF over step tokens, uni+bigrams, sublinear tf, L2 (`EMBED_BACKEND=ngram`); `all-MiniLM-L6-v2` optional (`sbert`) | Bigrams capture order; deterministic, no download, every dimension explainable |
+| Clustering | `sklearn.cluster.HDBSCAN` (min_samples=1) + merge clusters with centroid cosine ≥ 0.5 + attach outliers at cosine ≥ 0.5 | Unknown number of processes; marks noise -1; the merge rolls variants up into processes (see below) |
+| LLM labelling | Instructor + Pydantic over any OpenAI-compatible API (OpenAI or Ollama, `.env` only); offline `mock` for CI | Schema-valid output with automatic retry on validation errors |
+| Non-determinism | temperature 0.3, 3 samples per cluster, majority vote on normalised name, agreement stored, whole response cached by `sha256(prompt_version + model + examples)` | Stable labels, measurable agreement, no repeat API spend |
+| PII | Regex redaction (emails, phones, INV/EMP/CLM/T-/ch_ ids, greedy capitalised-bigram names) | Over-redaction is cheap, a leak is not; Presidio is the v2 upgrade |
+| Ground truth | Separate `ground_truth` table (incl. planted PII) that only `evals/` reads | Prevents leakage into the pipeline; makes PII leakage measurable |
+| Evals | ARI, purity, coverage, label match (token-prefix heuristic), label agreement, mixed-session rate, PII leak rate, noise share | One number per failure mode |
+| CI | GitHub Actions: pytest, then a seeded 10-user run with the mock labeller; `rm evaluate` exits 1 if ARI < `MIN_ARI` | Prompt/code changes can't silently regress |
+
+## Results
+
+50 users × 10 working days, seed 42, `EMBED_BACKEND=ngram`, `LLM_BACKEND=mock`:
+17,275 events → 6,299 sessions → 1,908 with ≥ 3 events → 6 clusters.
+
+| Metric | Value |
+| --- | --- |
+| ARI (clusterable sessions) | **0.921** |
+| ARI (all sessions) | 0.844 |
+| Purity | 0.984 |
+| Coverage | **5/5** |
+| PII leak rate | **0.0** (0 of 3,329 planted strings) |
+| Mixed-session rate | 0.128 |
+| Noise share (clusterable sessions left -1) | 0.029 |
+| Label agreement | 1.0 (mock is deterministic) |
+| Label match | 0.0 (mock names are `first_to_last_action`, see note) |
+
+The six clusters are the five planted processes (purity 0.94–1.00) plus one cluster of
+chat/email/meeting activity (truth "noise"): a real tool would surface that as an
+"inbox triage" ritual, so it is reported, not hidden.
+
+Label match and agreement only mean something with a real LLM (`LLM_BACKEND=openai`); the mock
+exists so CI is offline and deterministic. The OpenAI/Ollama path is exercised in tests of
+the voting/caching logic and was verified end-to-end (tools and json modes, including a
+validation retry) against a local OpenAI-compatible stub; it has not yet been run against a
+real model.
+
+CI-sized run (10 users × 3 days, seeds 1–3): ARI 0.77–0.82, coverage 3/5. The two rarest
+processes don't reach `MIN_CLUSTER_SIZE=15` sessions in 30 user-days.
+
+## What broke and what I changed
+
+1. **Noise merged runs into one session.** At the original 3–10 noise events/hour, noise
+   bridged the 15–60 min gaps: 18.1% of run sessions held more than one run and 88% contained
+   noise. At 1–3/hour: 12.8% mixed (the floor set by `p_back_to_back = 0.15`: setting it to 0
+   gives 2.6%, measured at 2–5/hour) and 55% contain noise. Lower noise didn't reduce mixing further.
+2. **HDBSCAN found 41 variants, not 5 processes.** Raw HDBSCAN (`min_cluster_size=8`) gave
+   41 small, pure clusters, 44% of clusterable sessions as noise, ARI 0.10. Cause: many
+   sessions have *identical* sequences, so each exact variant (step skipped, step repeated) is
+   an extremely dense blob that HDBSCAN selects as its own cluster, and runs with an
+   interleaved noise event fall outside every blob. Changing the TF-IDF settings (min_df, no
+   idf, unigrams) didn't fix it (best ARI 0.33).
+   The fix: `min_samples=1`, `min_cluster_size=15`, then merge clusters whose centroids are
+   ≥ 0.5 cosine-similar and attach -1 sessions to the nearest centroid at ≥ 0.5.
+   Neither step alone gets ARI above 0.5; both together give 0.92. HDBSCAN's
+   `cluster_selection_epsilon` is meant for exactly this but crashes in sklearn 1.9.1 on
+   numpy 2 (`TypeError: only 0-dimensional arrays…`).
+   Honesty note: the threshold was chosen while looking at ARI. Results are stable for
+   0.4–0.6 (ARI 0.84–0.95, always 5/5 coverage), so it's a broad plateau rather than a
+   tuned spike. A real deployment would set it from a labelled sample.
+3. **Pipeline functions take a connection.** Tests run inside a transaction that's rolled
+   back, so `pytest` never touches the generated dataset.
 
 ## Known v1 limitation (on purpose)
 
 v1 assumes one session ≈ one process run. Real users interleave tasks, so a session can hold
-two processes plus noise. The eval reports how often that assumption breaks; v2 segments sessions
-into cases (directly-follows graph + change-point on app switches).
+two processes plus noise. The eval reports how often that assumption breaks (12.8% here);
+v2 segments sessions into cases (directly-follows graph + change-point on app switches).
 
 ## Run
 
 ```bash
 cp .env.example .env
 docker compose up -d
-uv sync
+uv sync                        # add --group sbert for the sentence-transformers backend
 uv run rm init-db
 uv run rm generate --users 50 --days 10 --seed 42
-uv run rm pipeline            # sessionize → redact → embed → cluster → label
-uv run rm evaluate            # writes reports/<timestamp>.md
+uv run rm pipeline             # sessionize → redact → embed → cluster → label
+uv run rm evaluate             # writes reports/<timestamp>.md, exits 1 if ARI < MIN_ARI
+uv run pytest
 ```
 
-## Status
+To label with a real LLM, set `LLM_BACKEND=openai` plus either the OpenAI or the Ollama
+block in `.env` (see `.env.example`). No code changes needed.
 
-Skeleton only. See TODOs in each module.
+> Heads-up: inside an activated venv, the console script `rm` shadows `/bin/rm`.
+> Use `uv run rm …` for this tool and `/bin/rm` for deleting files.

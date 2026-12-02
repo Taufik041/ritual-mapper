@@ -31,7 +31,8 @@ def embed_ngram(sequences: list[str]) -> np.ndarray:
 
 
 def embed_sbert(sequences: list[str], model_name: str, batch_size: int) -> np.ndarray:
-    from sentence_transformers import SentenceTransformer   # optional dependency group "sbert"
+    # optional dependency group "sbert"
+    from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(model_name)
     return model.encode(sequences, batch_size=batch_size, normalize_embeddings=True).astype(np.float32)
 

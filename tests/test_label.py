@@ -1,5 +1,13 @@
-from ritual_mapper.pipeline.label import (ProcessLabel, Step, build_messages, input_hash, label_cluster,
-                                          mock_label, normalize_name, vote)
+from ritual_mapper.pipeline.label import (
+    ProcessLabel,
+    Step,
+    build_messages,
+    input_hash,
+    label_cluster,
+    mock_label,
+    normalize_name,
+    vote,
+)
 
 EX = [{"sequence": "zendesk:open_ticket > stripe:issue_refund > zendesk:close_ticket",
        "redacted_targets": ["Ticket <ID>: refund for <EMAIL>", "<ID>", "Ticket <ID>"]}]

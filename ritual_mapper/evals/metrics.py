@@ -28,7 +28,6 @@ from sklearn.metrics import adjusted_rand_score
 
 from ritual_mapper.config import settings
 
-
 # ---------- pure metric functions (dicts in, numbers out; unit-tested) ----------
 
 def ari(truth: dict[int, str], clusters: dict[int, int]) -> float:

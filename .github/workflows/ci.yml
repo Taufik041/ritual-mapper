@@ -10,11 +10,25 @@ jobs:
         env: {POSTGRES_USER: rm, POSTGRES_PASSWORD: rm, POSTGRES_DB: rituals}
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://rm:rm@localhost:5432/rituals
+      LLM_BACKEND: mock        # offline, deterministic: CI needs no API key
+      EMBED_BACKEND: ngram
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
       - run: uv sync
-      - run: uv run pytest
-      # TODO: small seeded run; label step uses a cached/fixture LLM so CI needs no API key
-      # - run: uv run rm init-db && uv run rm generate --users 10 --days 3 --seed 1
-      # - run: uv run rm pipeline --skip-label && uv run rm evaluate   # fails if ARI < MIN_ARI
+      - run: uv run rm init-db
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+      # Small seeded end-to-end run; `rm evaluate` exits 1 if ARI < MIN_ARI (the regression gate).
+      - run: uv run rm generate --users 10 --days 3 --seed 1
+      - run: uv run rm pipeline
+      - run: uv run rm evaluate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: reports/*.md
