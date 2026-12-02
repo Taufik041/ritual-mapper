@@ -1,0 +1,28 @@
+[project]
+name = "ritual-mapper"
+version = "0.1.0"
+description = "Discover repeated back-office processes from desktop activity logs"
+requires-python = ">=3.12"
+dependencies = [
+    "typer>=0.12",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "pyyaml>=6.0",
+    "faker>=26.0",
+    "numpy>=1.26",
+    "scikit-learn>=1.4",
+    "sentence-transformers>=3.0",
+    "instructor>=1.4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[project.scripts]
+rm = "ritual_mapper.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

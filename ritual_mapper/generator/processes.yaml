@@ -1,0 +1,80 @@
+# Ground-truth processes the generator plants in the logs.
+# Each run walks the steps in order. Per step:
+#   p_skip   chance the step is skipped
+#   p_repeat chance the step happens twice (rework)
+#   secs     [min, max] seconds before the next step
+# {placeholders} are filled with Faker values (some are PII on purpose, to test redaction).
+
+processes:
+  invoice_approval:
+    runs_per_user_per_day: [1, 4]
+    roles: [finance]
+    steps:
+      - {app: outlook, action: open_email,     target: "Invoice {invoice_id} from {vendor}", secs: [20, 90]}
+      - {app: sap,     action: search_vendor,  target: "{vendor}",                           secs: [15, 60]}
+      - {app: sap,     action: open_invoice,   target: "{invoice_id}",                       secs: [30, 120], p_repeat: 0.1}
+      - {app: excel,   action: edit_row,       target: "PO_tracker.xlsx",                    secs: [20, 90], p_skip: 0.2}
+      - {app: sap,     action: approve_invoice, target: "{invoice_id}",                      secs: [5, 20]}
+      - {app: outlook, action: reply_email,    target: "Re: Invoice {invoice_id} approved",  secs: [20, 60], p_skip: 0.15}
+
+  employee_onboarding:
+    runs_per_user_per_day: [0, 1]
+    roles: [hr]
+    steps:
+      - {app: outlook,    action: open_email,       target: "New joiner: {person_name}",      secs: [30, 90]}
+      - {app: workday,    action: create_worker,    target: "{person_name} {employee_id}",    secs: [120, 400]}
+      - {app: chrome,     action: open_page,        target: "it-portal/laptop-request",       secs: [60, 180]}
+      - {app: chrome,     action: submit_form,      target: "laptop request {employee_id}",   secs: [10, 30]}
+      - {app: slack,      action: send_message,     target: "#it welcome {person_name}",      secs: [10, 40], p_skip: 0.3}
+      - {app: outlook,    action: send_email,       target: "Welcome {person_name}",          secs: [30, 90]}
+
+  monthly_report_export:
+    runs_per_user_per_day: [0, 1]
+    roles: [finance, ops]
+    steps:
+      - {app: chrome, action: open_page,     target: "bi-dashboard/revenue",    secs: [30, 120]}
+      - {app: chrome, action: export_csv,    target: "revenue_{month}.csv",     secs: [10, 30]}
+      - {app: excel,  action: open_file,     target: "revenue_{month}.csv",     secs: [20, 60]}
+      - {app: excel,  action: create_pivot,  target: "revenue_{month}.csv",     secs: [120, 400], p_repeat: 0.2}
+      - {app: excel,  action: save_as,       target: "Revenue_{month}.xlsx",    secs: [10, 30]}
+      - {app: outlook, action: send_email,   target: "Monthly revenue {month}", secs: [30, 90]}
+
+  expense_claim_review:
+    runs_per_user_per_day: [1, 3]
+    roles: [finance, hr]
+    steps:
+      - {app: concur, action: open_queue,     target: "pending claims",            secs: [10, 30]}
+      - {app: concur, action: open_claim,     target: "claim {claim_id} {person_name}", secs: [30, 120]}
+      - {app: concur, action: view_receipt,   target: "receipt {claim_id}",        secs: [20, 90], p_repeat: 0.3}
+      - {app: outlook, action: send_email,    target: "Query on claim {claim_id}", secs: [30, 90], p_skip: 0.6}
+      - {app: concur, action: approve_claim,  target: "claim {claim_id}",          secs: [5, 20]}
+
+  customer_refund:
+    runs_per_user_per_day: [1, 3]
+    roles: [ops]
+    steps:
+      - {app: zendesk, action: open_ticket,   target: "Ticket {ticket_id}: refund for {customer_email}", secs: [20, 90]}
+      - {app: stripe,  action: search_customer, target: "{customer_email}",       secs: [15, 60]}
+      - {app: stripe,  action: issue_refund,  target: "{charge_id}",              secs: [10, 40]}
+      - {app: zendesk, action: reply_ticket,  target: "Ticket {ticket_id} refunded", secs: [30, 90]}
+      - {app: zendesk, action: close_ticket,  target: "Ticket {ticket_id}",       secs: [5, 15]}
+
+# Events with no process (ground_truth.process = NULL).
+noise:
+  rate_per_hour: [3, 10]
+  events:
+    - {app: slack,   action: read_message, target: "#general"}
+    - {app: slack,   action: send_message, target: "dm {person_name}"}
+    - {app: outlook, action: open_email,   target: "Newsletter"}
+    - {app: chrome,  action: open_page,    target: "news site"}
+    - {app: teams,   action: join_meeting, target: "Standup"}
+
+# Workday shape.
+schedule:
+  day_start: "09:30"
+  day_end: "18:30"
+  lunch: ["13:00", "14:00"]
+  gap_between_runs_minutes: [15, 60]     # most runs land in their own session
+  p_back_to_back: 0.15                   # sometimes two runs share a session (tests the v1 limitation)
+
+roles_mix: {finance: 0.4, hr: 0.25, ops: 0.35}

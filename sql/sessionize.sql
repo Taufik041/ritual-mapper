@@ -1,0 +1,8 @@
+-- TODO: sessionize events per user with an idle gap of :gap_minutes.
+-- Approach (gaps and islands):
+--   1. LAG(ts) OVER (PARTITION BY user_id ORDER BY ts, id)       -> previous event time
+--   2. is_new = prev IS NULL OR ts - prev > make_interval(mins => :gap_minutes)
+--   3. SUM(is_new::int) OVER (PARTITION BY user_id ORDER BY ts, id) -> per-user session number
+--   4. dense_rank over (user_id, session number)                  -> global session_id
+--   5. INSERT INTO event_sessions; then build sessions with string_agg(app || ':' || action, ' > ' ORDER BY ts, id)
+-- Edge cases to test: duplicate timestamps, sessions crossing midnight, single-event sessions.
