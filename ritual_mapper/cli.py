@@ -29,6 +29,7 @@ def pipeline() -> None:
     from ritual_mapper.db import connect
     from ritual_mapper.pipeline.cluster import cluster_sessions
     from ritual_mapper.pipeline.embed import embed_sessions
+    from ritual_mapper.pipeline.label import label_all
     from ritual_mapper.pipeline.redact import redact_sessions
     from ritual_mapper.pipeline.sessionize import sessionize
 
@@ -46,6 +47,8 @@ def pipeline() -> None:
                                  settings.cluster_merge_sim)
         conn.commit()
         typer.echo(f"cluster: {len(sizes) - (-1 in sizes)} clusters, sizes {sizes}")
+        n = label_all(conn)
+        typer.echo(f"label: {n} clusters ({settings.llm_backend}, {settings.llm_samples} samples)")
 
 
 @app.command()
