@@ -27,6 +27,7 @@ def pipeline() -> None:
     One connection, one commit per step: a failure leaves earlier steps' output in place."""
     from ritual_mapper.config import settings
     from ritual_mapper.db import connect
+    from ritual_mapper.pipeline.embed import embed_sessions
     from ritual_mapper.pipeline.redact import redact_sessions
     from ritual_mapper.pipeline.sessionize import sessionize
 
@@ -37,6 +38,9 @@ def pipeline() -> None:
         n = redact_sessions(conn)
         conn.commit()
         typer.echo(f"redact: {n} sessions")
+        n, dim = embed_sessions(conn, settings.embed_backend, settings.embed_model)
+        conn.commit()
+        typer.echo(f"embed: {n} sessions, {dim} dims ({settings.embed_backend})")
 
 
 @app.command()
