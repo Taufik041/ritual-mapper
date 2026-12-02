@@ -122,6 +122,7 @@ uv run ritual init-db
 uv run ritual generate --users 50 --days 10 --seed 42
 uv run ritual pipeline             # sessionize → redact → embed → cluster → label
 uv run ritual evaluate             # writes reports/<timestamp>.md, exits 1 if ARI < MIN_ARI
+uv run ritual site                 # writes site/index.html (static results page, all numbers from the DB)
 uv run pytest
 ```
 

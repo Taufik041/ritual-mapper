@@ -140,3 +140,22 @@ def run_all(conn: psycopg.Connection) -> dict:
     conn.execute("INSERT INTO eval_runs (config, metrics) VALUES (%s, %s)", (Jsonb(config), Jsonb(metrics)))
     conn.commit()
     return metrics | {"_clusters": majorities, "_truth": truth, "_session_clusters": clusters}
+
+
+ORIGINAL_MIN_CLUSTER_SIZE = 8   # the v1 default, before the clustering fix
+
+
+def raw_hdbscan_baseline(conn: psycopg.Connection) -> dict:
+    """Re-run plain HDBSCAN (v1 settings, no merge/attach) on the current embeddings, so the
+    'what broke' story is computed from the data instead of quoted from memory."""
+    from sklearn.cluster import HDBSCAN
+
+    from ritual_mapper.pipeline.cluster import load_vectors
+
+    ids, X = load_vectors(conn, "s.n_events >= %s", (settings.min_session_events,))
+    labels = HDBSCAN(min_cluster_size=ORIGINAL_MIN_CLUSTER_SIZE, copy=True).fit_predict(X)
+    clusters = dict(zip(ids, labels.tolist()))
+    return {"min_cluster_size": ORIGINAL_MIN_CLUSTER_SIZE,
+            "n_clusters": len(set(labels.tolist()) - {-1}),
+            "noise_share": round(float((labels == -1).mean()), 4),
+            "ari": round(ari(session_truth(conn), clusters), 4)}

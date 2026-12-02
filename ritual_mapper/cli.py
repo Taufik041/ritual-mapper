@@ -73,5 +73,15 @@ def evaluate() -> None:
         raise typer.Exit(1)
 
 
+@app.command()
+def site() -> None:
+    """Write site/index.html, a self-contained results page built from the latest DB state."""
+    from ritual_mapper.db import connect
+    from ritual_mapper.site import write_site
+
+    with connect() as conn:
+        typer.echo(f"site: {write_site(conn)}")
+
+
 if __name__ == "__main__":
     app()

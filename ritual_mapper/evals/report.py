@@ -26,7 +26,12 @@ MEANING = {
 }
 
 
-def _processes(conn: psycopg.Connection, majorities: dict) -> list[str]:
+PROCESS_FIELDS = ("cluster_id", "process_name", "steps", "automation_potential", "rationale",
+                  "agreement", "model", "size", "median_seconds")
+
+
+def process_summaries(conn: psycopg.Connection) -> list[dict]:
+    """One dict per labelled cluster, biggest first. Shared by the report and the static site."""
     rows = conn.execute("""
         SELECT l.cluster_id, l.process_name, l.steps, l.automation_potential, l.rationale, l.agreement,
                l.model, count(*) AS size,
@@ -35,8 +40,13 @@ def _processes(conn: psycopg.Connection, majorities: dict) -> list[str]:
         JOIN session_clusters c USING (cluster_id)
         JOIN sessions s USING (session_id)
         GROUP BY l.cluster_id ORDER BY size DESC""").fetchall()
+    return [dict(zip(PROCESS_FIELDS, r)) for r in rows]
+
+
+def _processes(conn: psycopg.Connection, majorities: dict) -> list[str]:
     out = []
-    for cid, name, steps, auto, rationale, agreement, model, size, median_s in rows:
+    for p in process_summaries(conn):
+        cid, name, steps, auto, rationale, agreement, model, size, median_s = (p[f] for f in PROCESS_FIELDS)
         truth, pur, _ = majorities.get(cid, ("?", 0, 0))
         out += [f"### {name}  (cluster {cid})", "",
                 f"- **Sessions:** {size}",

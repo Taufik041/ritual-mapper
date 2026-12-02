@@ -1,0 +1,4 @@
+# Only the static site is deployed; the page is pre-built by `ritual site`.
+/*
+!/site
+!/vercel.json
