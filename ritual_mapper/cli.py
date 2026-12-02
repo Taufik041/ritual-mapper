@@ -53,8 +53,23 @@ def pipeline() -> None:
 
 @app.command()
 def evaluate() -> None:
-    """Score the pipeline against ground truth and write reports/<timestamp>.md."""
-    raise NotImplementedError
+    """Score the pipeline against ground truth and write reports/<timestamp>.md.
+    Exits 1 if ARI < MIN_ARI, which makes this command the CI gate."""
+    from ritual_mapper.config import settings
+    from ritual_mapper.db import connect
+    from ritual_mapper.evals.metrics import run_all
+    from ritual_mapper.evals.report import write_report
+
+    with connect() as conn:
+        metrics = run_all(conn)
+        path = write_report(metrics, conn)
+    for k, v in metrics.items():
+        if not k.startswith("_"):
+            typer.echo(f"{k:24} {v}")
+    typer.echo(f"report: {path}")
+    if metrics["ari"] < settings.min_ari:
+        typer.echo(f"FAIL: ARI {metrics['ari']} < MIN_ARI {settings.min_ari}", err=True)
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":
