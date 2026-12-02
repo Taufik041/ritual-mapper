@@ -47,8 +47,9 @@ def pipeline() -> None:
                                  settings.cluster_merge_sim)
         conn.commit()
         typer.echo(f"cluster: {len(sizes) - (-1 in sizes)} clusters, sizes {sizes}")
-        n = label_all(conn)
-        typer.echo(f"label: {n} clusters ({settings.llm_backend}, {settings.llm_samples} samples)")
+        n, calls = label_all(conn)
+        typer.echo(f"label: {n} clusters ({settings.llm_backend}, {settings.llm_samples} samples, "
+                   f"{calls} API calls)")
 
 
 @app.command()

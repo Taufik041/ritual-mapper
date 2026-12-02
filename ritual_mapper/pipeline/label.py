@@ -103,12 +103,22 @@ def mock_label(examples: list[dict]) -> ProcessLabel:
     )
 
 
+API_CALLS = 0      # completion requests sent this process, retries included (cost visibility)
+
+
+def _count_call(*_args, **_kwargs) -> None:
+    global API_CALLS
+    API_CALLS += 1
+
+
 def openai_client():
     import instructor
     from openai import OpenAI
     client = OpenAI(base_url=settings.llm_base_url,
                     api_key=settings.llm_api_key or settings.openai_api_key)
-    return instructor.from_openai(client, mode=instructor.Mode[settings.llm_mode.upper()])
+    client = instructor.from_openai(client, mode=instructor.Mode[settings.llm_mode.upper()])
+    client.on("completion:kwargs", _count_call)   # fires once per attempt, so retries count too
+    return client
 
 
 def sample_labels(examples: list[dict], backend: str, n: int) -> list[ProcessLabel]:
@@ -144,8 +154,12 @@ def label_cluster(conn: psycopg.Connection, samples: list[dict], backend: str,
     return label, agreement, key
 
 
-def label_all(conn: psycopg.Connection, backend: str | None = None, n_samples: int | None = None) -> int:
-    """Label every cluster except -1. Returns clusters labelled (cache hits included)."""
+def label_all(conn: psycopg.Connection, backend: str | None = None,
+              n_samples: int | None = None) -> tuple[int, int]:
+    """Label every cluster except -1.
+    Returns (clusters labelled incl. cache hits, API calls made; 0 when everything was cached)."""
+    global API_CALLS
+    API_CALLS = 0
     backend, n_samples = backend or settings.llm_backend, n_samples or settings.llm_samples
     conn.execute("TRUNCATE cluster_labels")
     cluster_ids = [r[0] for r in conn.execute(
@@ -160,4 +174,4 @@ def label_all(conn: psycopg.Connection, backend: str | None = None, n_samples: i
              label.automation_potential, label.rationale, agreement, model_name(backend),
              settings.prompt_version, key))
         conn.commit()      # commit per cluster: a failure mid-way keeps cache + finished labels
-    return len(cluster_ids)
+    return len(cluster_ids), API_CALLS
